@@ -503,12 +503,12 @@
 "use strict";
 
 /* ---------- Stammdaten ---------- */
-// Offizielle Bambu-Lab-Farbtabellen (store.bblcdn.com/.eu, Stand 20. Juli 2026).
-// price = EU-Straßenpreis €/kg je Linie (Stand 20. Juli 2026, via Preisvergleich für den
-// Bambu-Lab-EU-Store recherchiert — Normalfarbe, ohne Rabatt/Refill/Mengenrabatt). dens/speed
+// Offizielle Bambu-Lab-Farbtabellen (store.bblcdn.com/.eu, Stand 20. September 2026).
+// price = EU-Straßenpreis €/kg je Linie (Stand 20. September 2026, direkt vom
+// Bambu-Lab-EU-Store — Normalfarbe, ohne Rabatt/Refill/Mengenrabatt). dens/speed
 // = Materialwerte der Linie (speed relativ zu PLA Basic = 1,0), grobe Richtwerte.
 const PALETTE_LINES = [
-  { line:"PLA Basic", price:22.99, dens:1.24, speed:1.00, colors:[
+  { line:"PLA Basic", price:16.99, dens:1.24, speed:1.00, colors:[
     ["Jade White","#FFFFFF"],["Beige","#F7E6DE"],["Light Gray","#D1D3D5"],["Silver","#A6A9AA"],["Gray","#8E9089"],
     ["Magenta","#EC008C"],["Pink","#F55A74"],["Hot Pink","#F5547C"],["Orange","#FF6A13"],["Pumpkin Orange","#FF9016"],
     ["Gold","#E4BD68"],["Sunflower Yellow","#FEC600"],["Yellow","#F4EE2A"],["Bright Green","#BECF00"],["Bambu Green","#00AE42"],
@@ -516,7 +516,7 @@ const PALETTE_LINES = [
     ["Red","#C12E1F"],["Turquoise","#00B1B7"],["Cyan","#0086D6"],["Blue","#0A2989"],["Cobalt Blue","#0056B8"],
     ["Purple","#5E43B7"],["Indigo Purple","#482960"],["Blue Grey","#5B6579"],["Dark Gray","#545454"],["Black","#000000"]
   ]},
-  { line:"PLA Matte", price:22.99, dens:1.24, speed:1.00, colors:[
+  { line:"PLA Matte", price:16.99, dens:1.24, speed:1.00, colors:[
     ["Ivory White","#FFFFFF"],["Bone White","#CBC6B8"],["Desert Tan","#E8DBB7"],["Latte Brown","#D3B7A7"],
     ["Caramel","#AE835B"],["Terracotta","#B15533"],["Dark Brown","#7D6556"],["Dark Chocolate","#4D3324"],
     ["Lilac Purple","#AE96D4"],["Sakura Pink","#E8AFCF"],["Mandarin Orange","#F99963"],["Lemon Yellow","#F7D959"],
@@ -525,22 +525,22 @@ const PALETTE_LINES = [
     ["Marine Blue","#0078BF"],["Dark Blue","#042F56"],["Ash Gray","#9B9EA0"],["Nardo Gray","#757575"],
     ["Charcoal","#000000"]
   ]},
-  { line:"PLA-CF", price:29.90, dens:1.20, speed:0.85, colors:[
+  { line:"PLA-CF", price:29.99, dens:1.20, speed:0.85, colors:[
     ["Burgundy Red","#951E23"],["Iris Purple","#69398E"],["Matcha Green","#5C9748"],
     ["Jeans Blue","#6E88BC"],["Royal Blue","#2842AD"],["Lava Gray","#4D5054"],["Black","#000000"]
   ]},
-  { line:"PLA Translucent", price:25.95, dens:1.24, speed:0.90, colors:[
+  { line:"PLA Translucent", price:19.99, dens:1.24, speed:0.90, colors:[
     ["Teal","#009FA1"],["Light Jade","#96D8AF"],["Blue","#0047BB"],["Mellow Yellow","#F5DBAB"],["Purple","#8344B0"],
     ["Cherry Pink","#F5B6CD"],["Orange","#F74E02"],["Ice Blue","#B8CDE9"],["Red","#B50011"],["Lavender","#B8ACD6"]
   ]},
-  { line:"PLA Pure", price:27.99, dens:1.24, speed:1.00, colors:[
+  { line:"PLA Pure", price:21.99, dens:1.24, speed:1.00, colors:[
     ["Pure White","#FFFFFF"],["Absolute Black","#000000"],["Baby Blue","#A4DBE8"],["Milky Pink","#F7CED7"],["Apricot","#FFB673"]
   ]},
-  { line:"PETG Basic", price:25.99, dens:1.27, speed:0.85, colors:[
+  { line:"PETG Basic", price:15.99, dens:1.27, speed:0.85, colors:[
     ["Red","#D6001C"],["Yellow","#FCE300"],["Reflex Blue","#001489"],["Black","#000000"],
     ["Gray","#7F7E83"],["Dark Brown","#4F2C1D"],["White","#FFFFFF"]
   ]},
-  { line:"PETG-CF", price:32.99, dens:1.25, speed:0.80, colors:[
+  { line:"PETG-CF", price:35.99, dens:1.25, speed:0.80, colors:[
     ["Brick Red","#9F332A"],["Violet Purple","#583061"],["Indigo Blue","#324585"],
     ["Malachite Green","#16B08E"],["Black","#000000"],["Titan Gray","#565656"]
   ]}
