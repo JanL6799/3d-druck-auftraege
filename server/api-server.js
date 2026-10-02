@@ -160,11 +160,26 @@ async function handleGetCalcbase(req, res){
   res.writeHead(200, {"Content-Type":"application/json"});
   res.end(JSON.stringify(data));
 }
+// Nur diese Schlüssel sind gültig, alle sind Zahlen (siehe CALCBASE_DEFAULTS in
+// index.html). Security-Audit 2026-10-02: ungeprüftes JSON landete hier unverändert
+// in calcbase.json und wurde von index.html ungeescaped in innerHTML eingesetzt
+// (num() gibt Strings unverändert zurück) — ein beliebiger String in z. B. pWatt war
+// damit gespeicherte XSS auf der öffentlichen Seite.
+const CALCBASE_KEYS = ["pWatt","pKwh","pMachine","pSetup","pMargin","pVat","bx","by","bz"];
+
 async function handlePostCalcbase(req, res){
   const body = await readBody(req, 4096); // winzige Zahlenliste, 4 KB reichen dick
-  let data;
-  try { data = JSON.parse(body); }
+  let roh;
+  try { roh = JSON.parse(body); }
   catch { res.writeHead(400); res.end("Ungültiges JSON"); return; }
+  if (typeof roh !== "object" || roh === null){
+    res.writeHead(400); res.end("Erwarte ein JSON-Objekt"); return;
+  }
+  const data = {};
+  for (const key of CALCBASE_KEYS){
+    const v = Number(roh[key]);
+    if (Number.isFinite(v)) data[key] = v;
+  }
   fs.writeFileSync(CALCBASE_FILE, JSON.stringify(data));
   res.writeHead(200, {"Content-Type":"application/json"});
   res.end(JSON.stringify({ok:true}));
