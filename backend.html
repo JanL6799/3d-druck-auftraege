@@ -504,11 +504,13 @@
 
 /* ---------- Stammdaten ---------- */
 // Offizielle Bambu-Lab-Farbtabellen (store.bblcdn.com/.eu, Stand 20. September 2026).
-// price = EU-Straßenpreis €/kg je Linie (Stand 20. September 2026, direkt vom
-// Bambu-Lab-EU-Store — Normalfarbe, ohne Rabatt/Refill/Mengenrabatt). dens/speed
+// price = Euro/kg je Linie. PLA Basic und PETG Basic sind Jans tatsaechliche Einkaufspreise
+// (Stand 17. Oktober 2026: 12,99 / 14,99). Die uebrigen Linien (nur backend.html) sind
+// EU-Store-Strassenpreise mit Mengenstaffel, Stand 20. September 2026 — Listenpreis ohne
+// Rabatt waere 22,99 (PLA Basic Refill). dens/speed
 // = Materialwerte der Linie (speed relativ zu PLA Basic = 1,0), grobe Richtwerte.
 const PALETTE_LINES = [
-  { line:"PLA Basic", price:16.99, dens:1.24, speed:1.00, colors:[
+  { line:"PLA Basic", price:12.99, dens:1.24, speed:1.00, colors:[
     ["Jade White","#FFFFFF"],["Beige","#F7E6DE"],["Light Gray","#D1D3D5"],["Silver","#A6A9AA"],["Gray","#8E9089"],
     ["Magenta","#EC008C"],["Pink","#F55A74"],["Hot Pink","#F5547C"],["Orange","#FF6A13"],["Pumpkin Orange","#FF9016"],
     ["Gold","#E4BD68"],["Sunflower Yellow","#FEC600"],["Yellow","#F4EE2A"],["Bright Green","#BECF00"],["Bambu Green","#00AE42"],
@@ -536,7 +538,7 @@ const PALETTE_LINES = [
   { line:"PLA Pure", price:21.99, dens:1.24, speed:1.00, colors:[
     ["Pure White","#FFFFFF"],["Absolute Black","#000000"],["Baby Blue","#A4DBE8"],["Milky Pink","#F7CED7"],["Apricot","#FFB673"]
   ]},
-  { line:"PETG Basic", price:15.99, dens:1.27, speed:0.85, colors:[
+  { line:"PETG Basic", price:14.99, dens:1.27, speed:0.85, colors:[
     ["Red","#D6001C"],["Yellow","#FCE300"],["Reflex Blue","#001489"],["Black","#000000"],
     ["Gray","#7F7E83"],["Dark Brown","#4F2C1D"],["White","#FFFFFF"]
   ]},
