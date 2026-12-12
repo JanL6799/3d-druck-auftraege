@@ -443,6 +443,72 @@ await test('Mail-Button verschickt Auftrag mit echtem STL- und Stand-Anhang, Kun
   assert.match(call.body.attachments[1].filename, /^stand-.*\.json$/);
 });
 
+// Kunden-Feedback: mehrere Dateien in einen Auftrag. Stückzahl gilt je Datei, Rüsten je Teil.
+await test('Mehrere Dateien: Volumen summiert, Chip-Liste, Entfernen, Stand-Rundlauf', async () => {
+  await page.evaluate(async ({a, b}) => {
+    clearMesh();
+    await window.loadFiles([new File([a], 'gross.stl'), new File([b], 'klein.stl')]);
+  }, {a: boxSTL(20,20,20), b: boxSTL(10,10,10)});
+  assert.equal(await text('#rVol'), '9,0 cm³', '8 + 1 cm³');
+  assert.equal(await page.$$eval('#modelList .mchip', els => els.length), 2);
+  assert.match(await text('#stateBadge'), /2 Dateien/);
+  assert.match(await text('#lQtyName'), /je Datei/);
+  const einzelnRuesten = await page.evaluate(() => CALCBASE.pSetup);
+  assert.equal(await page.evaluate(() => calc().cSet), einzelnRuesten * 2, 'Rüsten je Teil');
+  // Stand-Rundlauf mit beiden Dateien
+  const stand = await page.evaluate(() => JSON.stringify(snapshot()));
+  await page.evaluate(() => clearMesh());
+  await page.evaluate(s => applyState(JSON.parse(s)), stand);
+  assert.equal(await text('#rVol'), '9,0 cm³');
+  // Entfernen der zweiten Datei
+  await page.click('#modelList [data-x="1"]');
+  assert.equal(await text('#rVol'), '8,0 cm³');
+  assert.equal(await page.$$eval('#modelList .mchip', els => els.length), 1);
+});
+
+await test('Mehrere Dateien: Mail hat je Datei ein STL, doppelte Namen werden nummeriert', async () => {
+  await page.evaluate(async b => {
+    clearMesh();
+    await window.loadFiles([new File([b], 'teil.stl'), new File([b], 'teil.stl')]);
+  }, boxSTL(10,10,10));
+  await page.fill('#customerEmail', 'kunde@beispiel.de');
+  const call = await page.evaluate(async () => {
+    const orig = window.fetch; let captured = null;
+    window.fetch = async (url, opts) => { captured = JSON.parse(opts.body);
+      return { ok: true, json: async () => ({ok:true, id:'x'}) }; };
+    document.getElementById('btnMail').click();
+    await new Promise(r => setTimeout(r, 300));
+    window.fetch = orig; return captured;
+  });
+  assert.deepEqual(call.attachments.slice(0,2).map(a => a.filename), ['teil.stl','teil-2.stl']);
+  assert.match(call.attachments[2].filename, /^stand-.*\.json$/);
+  assert.equal(call.attachments.length, 3);
+  assert.match(call.text, /Dateien \(2, Stückzahl je Datei: 1\)/);
+  await page.evaluate(() => clearMesh());
+});
+
+await test('Doppelklick-Schutz: nach erfolgreichem Senden gesperrt, bis sich etwas ändert', async () => {
+  await loadStl(boxSTL(20,20,20), 'cube.stl');
+  await page.fill('#customerEmail', 'kunde@beispiel.de');
+  const calls = await page.evaluate(async () => {
+    const orig = window.fetch; let n = 0;
+    window.fetch = async () => { n++; await new Promise(r => setTimeout(r, 100));
+      return { ok: true, json: async () => ({ok:true, id:'x'}) }; };
+    const b = document.getElementById('btnMail');
+    b.click(); b.click();                              // Doppelklick während des Sendens
+    await new Promise(r => setTimeout(r, 400));
+    b.click();                                         // nochmal nach "Gesendet ✓"
+    await new Promise(r => setTimeout(r, 200));
+    window.fetch = orig; return n;
+  });
+  assert.equal(calls, 1, 'nur eine Anfrage darf rausgehen');
+  assert.equal(await page.isDisabled('#btnMail'), true);
+  assert.match(await text('#mailOk'), /angekommen/);
+  await page.fill('#notes', 'geänderter Wunsch');
+  assert.equal(await page.isDisabled('#btnMail'), false, 'Änderung gibt den Knopf wieder frei');
+  assert.equal(await page.$eval('#mailOk', el => el.classList.contains('show')), false);
+});
+
 await test('Mail-Button warnt ohne geladenes Modell', async () => {
   await page.click('#btnClear');
   await page.click('#btnMail');

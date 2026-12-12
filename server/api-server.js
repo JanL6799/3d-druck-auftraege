@@ -19,6 +19,7 @@ const os = require("os");
 const { execFile } = require("child_process");
 const fs = require("fs");
 const path = require("path");
+const crypto = require("crypto");
 
 const PORT            = process.env.BACKUP_PORT    || 8181;
 const SECRET          = process.env.BACKUP_SECRET  || "";
@@ -85,6 +86,23 @@ async function handleBackup(req, res){
   res.end(JSON.stringify({ok:true, saved:new Date().toISOString()}));
 }
 
+// Doppelte Aufträge (Kunde klickt nach "Gesendet" noch einmal, lädt neu und schickt erneut):
+// Fingerabdruck aus Betreff, Text, Kunden-Mail und Modell-Anhängen. Der Stand-Anhang (.json)
+// bleibt außen vor, er trägt einen Zeitstempel und wäre jedes Mal anders.
+// ponytail: nur im Speicher, ein Neustart vergisst die Liste — reicht gegen Doppelklicks.
+const DEDUPE_MS = 24 * 3600 * 1000;
+const sentOrders = new Map();   // fingerprint -> Zeitpunkt
+function orderFingerprint({ subject, text, replyTo, attachments }){
+  const h = crypto.createHash("sha256");
+  for (const v of [subject, text, replyTo || ""]) h.update(String(v)).update("\0");
+  for (const a of attachments) if (!/\.json$/i.test(a.filename)) h.update(a.filename).update("\0").update(a.content).update("\0");
+  return h.digest("hex");
+}
+function isDuplicateOrder(fp, now = Date.now()){
+  for (const [k, t] of sentOrders) if (now - t > DEDUPE_MS) sentOrders.delete(k);
+  return sentOrders.has(fp);
+}
+
 async function handleSendMail(req, res){
   if (!RESEND_API_KEY){
     res.writeHead(500, {"Content-Type":"application/json"});
@@ -120,6 +138,13 @@ async function handleSendMail(req, res){
   // den Kunden geht statt an die Absenderadresse (Resend-Testdomain). Client validiert das
   // Format schon, hier trotzdem serverseitig geprüft statt ungeprüft an Resend durchgereicht.
   const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  const fp = orderFingerprint(payload);
+  if (isDuplicateOrder(fp)){
+    res.writeHead(200, {"Content-Type":"application/json"});
+    res.end(JSON.stringify({ok:true, duplicate:true}));
+    return;
+  }
+  sentOrders.set(fp, Date.now());   // vor dem await: ein paralleler Zweitklick sieht ihn schon
   const mailPayload = { from: MAIL_FROM, to:[MAIL_TO], subject, text, attachments };
   if (typeof replyTo === "string" && EMAIL_RE.test(replyTo)) mailPayload.reply_to = replyTo;
 
@@ -131,6 +156,7 @@ async function handleSendMail(req, res){
     });
     const data = await r.json();
     if (!r.ok){
+      sentOrders.delete(fp);
       res.writeHead(502, {"Content-Type":"application/json"});
       res.end(JSON.stringify({ok:false, error: data.message || "Resend hat die Mail abgelehnt."}));
       return;
@@ -147,6 +173,7 @@ async function handleSendMail(req, res){
     res.writeHead(200, {"Content-Type":"application/json"});
     res.end(JSON.stringify({ok:true, id:data.id}));
   } catch (e){
+    sentOrders.delete(fp);
     res.writeHead(502, {"Content-Type":"application/json"});
     res.end(JSON.stringify({ok:false, error:"Resend war nicht erreichbar: "+e.message}));
   }
@@ -866,7 +893,7 @@ if (require.main === module){
 }
 
 // Für die Tests (tests/server.mjs) — beim Einbinden als Modul startet oben kein Listener.
-module.exports = { clampInfill, clientIp, validPalette, rateLimitCheck, resetRateLimit,
+module.exports = { orderFingerprint, isDuplicateOrder, sentOrders, clampInfill, clientIp, validPalette, rateLimitCheck, resetRateLimit,
                    buildSchema, systemPrompt, buildRequestBody,
                    scadSchema, scadSystemPrompt, buildScadRequestBody, sanitizeScad,
                    scadVariantsSchema, buildVariantsBody,

@@ -306,6 +306,25 @@ test('Varianten-Body nimmt ein Bild mit auf, wenn vorhanden', () => {
   assert.match(b.system, /Foto des gewuenschten Teils/);
 });
 
+const order = (text, stand) => ({ subject:'3D-Druck Auftrag', text, replyTo:'k@b.de',
+  attachments:[{filename:'a.stl', content:'QUJD'}, {filename:'stand-x.json', content:stand}] });
+
+test('Doppelte Aufträge: Fingerabdruck ignoriert den Stand-Zeitstempel, nicht den Inhalt', () => {
+  assert.equal(api.orderFingerprint(order('Preis 5 €', 'eA==')), api.orderFingerprint(order('Preis 5 €', 'eQ==')));
+  assert.notEqual(api.orderFingerprint(order('Preis 5 €', 'eA==')), api.orderFingerprint(order('Preis 6 €', 'eA==')));
+});
+
+test('Doppelte Aufträge: innerhalb von 24 h erkannt, danach wieder erlaubt', () => {
+  api.sentOrders.clear();
+  const fp = api.orderFingerprint(order('x', 'eA=='));
+  const t0 = 1_000_000_000_000;
+  assert.equal(api.isDuplicateOrder(fp, t0), false);
+  api.sentOrders.set(fp, t0);
+  assert.equal(api.isDuplicateOrder(fp, t0 + 60_000), true);
+  assert.equal(api.isDuplicateOrder(fp, t0 + 25 * 3600_000), false);
+  assert.equal(api.sentOrders.size, 0, 'alte Einträge werden aufgeräumt');
+});
+
 for (const [s, n] of results) console.log(s, n);
 if (results.some(([s]) => s === 'FAIL')) process.exit(1);
 console.log(`\n${results.length} Server-Tests, alle grün.`);
