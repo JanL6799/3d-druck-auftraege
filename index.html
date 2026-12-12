@@ -192,6 +192,16 @@
            background:var(--warn-bg);color:var(--warn);border:1px solid var(--warn-line);
            white-space:pre-line}
   .warnbox.show{display:block}
+  #modelList{display:none;flex-wrap:wrap;gap:8px;margin-top:12px;align-items:center}
+  #modelList.show{display:flex}
+  .mchip{display:inline-flex;align-items:center;gap:4px;max-width:100%;font-size:13px;padding:4px 4px 4px 12px;
+    border-radius:100px;border:1px solid var(--line);cursor:pointer}
+  .mchip.sel{border-color:var(--accent);background:var(--accent-soft)}
+  .mchip .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:220px}
+  .mchip .x{border:0;background:none;font-size:16px;line-height:1;padding:2px 7px;border-radius:100px;color:var(--muted);cursor:pointer}
+  .mchip .x:hover,.mchip .x:focus-visible{color:var(--accent)}
+  .okbox{display:none;margin-top:14px;padding:12px 14px;border-radius:12px;font-size:14px;background:var(--accent-soft)}
+  .okbox.show{display:block}
   .foot{font-size:12px;color:var(--muted);text-align:center;padding:0 0 40px}
 
   /* Druckansicht */
@@ -271,10 +281,10 @@
              stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
           <path d="M12 3v13m0-13l-4.5 4.5M12 3l4.5 4.5"/><path d="M4 16v3a2 2 0 002 2h12a2 2 0 002-2v-3"/>
         </svg>
-        <span class="big">STL- oder 3MF-Datei ablegen oder auswählen</span>
-        <span class="sm2">STL binär/ASCII und 3MF · wird lokal verarbeitet, nichts wird hochgeladen</span>
+        <span class="big">STL- oder 3MF-Dateien ablegen oder auswählen</span>
+        <span class="sm2">Mehrere Dateien möglich · STL binär/ASCII und 3MF · wird lokal verarbeitet, nichts wird hochgeladen</span>
       </div>
-      <input type="file" id="file" accept=".stl,.3mf" hidden>
+      <input type="file" id="file" accept=".stl,.3mf" multiple hidden>
       <div id="viewerBox">
         <canvas id="cv"></canvas>
         <div class="vtools">
@@ -284,6 +294,7 @@
         </div>
         <div class="hint" id="vHint">Ziehen zum Drehen · Mausrad zum Zoomen</div>
       </div>
+      <div id="modelList" aria-label="Dateien in dieser Anfrage"></div>
       <div class="warnbox" id="warn"></div>
     </div>
 
@@ -323,7 +334,7 @@
             dichter, brauchen aber mehr Material.</p>
         </div>
         <div>
-          <label for="qty">Stückzahl</label><input id="qty" type="number" min="1" step="1" value="1">
+          <label for="qty" id="lQtyName">Stückzahl</label><input id="qty" type="number" min="1" step="1" value="1">
           <p class="fieldhint">Wie oft das Teil gedruckt wird. Vervielfacht den Preis.</p>
         </div>
         <div>
@@ -353,6 +364,7 @@
       <div class="stack" style="margin-top:14px">
         <button id="btnMail" class="primary">Anfrage per Mail senden</button>
       </div>
+      <div class="okbox" id="mailOk" role="status"></div>
     </div>
 
     <div class="card" id="cardNotes">
@@ -449,7 +461,12 @@ fetch(CALCBASE_API_URL, { headers: { "X-Backup-Secret": BACKUP_SECRET } })
   .catch(() => { /* z. B. lokal per Doppelklick geöffnet, kein API-Server erreichbar */ });
 
 /* ---------- Zustand ---------- */
-let mesh = null;
+let mesh = null;    // das Teil, das gerade in der Vorschau steht
+let models = [];   // alle Dateien dieser Anfrage, je {tris,name,bytes,...analyse()}
+const MAX_MODELS = 10;
+// Summe der STL-Anhaenge. base64 blaeht ~1,33x auf -> bleibt unter dem 35-MB-Limit von nginx/Server
+// und unter den 40 MB, die Resend je Mail annimmt.
+const MAX_STL_BYTES = 24*1024*1024;
 let color = {...PALETTE[0]};
 let spin = true, rotX = -1.05, rotY = 0.6, zoom = 1, drag = null;
 
@@ -715,30 +732,35 @@ function analyse(tris){
 // Die Slicer-Zeit-Übersteuerung gibt es hier bewusst nicht — nur im Backend, wo Jan sie
 // zur Hand hat. Die öffentliche Seite rechnet immer mit der eingebauten Schätzung.
 function calc(){
-  if (!mesh) return null;
+  if (!models.length) return null;
   const mat = color;
   const s = (+$("scale").value||100)/100;
   const infill = +$("infill").value/100;
   const layer  = +$("layer").value;
   const walls  = +$("walls").value;
   const qty    = Math.max(1, +$("qty").value||1);
-
-  const vol  = mesh.vol  * s**3;
-  const area = mesh.area * s**2;
-  const size = mesh.size.map(v => v*s);
-
-  const shell = Math.min(vol, area * walls * NOZZLE);
-  const solid = shell + (vol - shell) * infill;
-
   const dens  = +mat.dens  || 1.24;
   const speed = +mat.speed || 1;
+  const toHours = solid => (solid / (FLOW * speed * (layer/0.2))) / 3600 * 1.25;
+
+  // Jede Datei ist ein eigenes Teil; Stückzahl gilt je Datei (ein "Satz" = alle Dateien einmal).
+  let vol = 0, solid = 0;
+  const parts = models.map(m => {
+    const v = m.vol * s**3, a = m.area * s**2;
+    const sh = Math.min(v, a * walls * NOZZLE);
+    const so = sh + (v - sh) * infill;
+    vol += v; solid += so;
+    return { name:m.name, size:m.size.map(x => x*s), grams:so*dens/1000, hours:toHours(so),
+             watertight:m.watertight, openEdges:m.openEdges };
+  });
+  const size  = parts[Math.max(0, models.indexOf(mesh))].size;   // das gezeigte Teil
   const grams = solid * dens / 1000;
-  const hours   = (solid / (FLOW * speed * (layer/0.2))) / 3600 * 1.25;
+  const hours = toHours(solid);
 
   const cMat  = grams/1000 * (+mat.price||0);
   const cElec = CALCBASE.pWatt/1000 * hours * CALCBASE.pKwh;
   const cMach = hours * CALCBASE.pMachine;
-  const cSet  = CALCBASE.pSetup;
+  const cSet  = CALCBASE.pSetup * parts.length;   // Rüsten je Teil
   const net1  = (cMat + cElec + cMach) * (1 + CALCBASE.pMargin/100) + cSet;
 
   const netQty  = net1 * qty;
@@ -746,11 +768,12 @@ function calc(){
   const ship    = $("ship").checked ? SHIPPING : 0;
   const gross   = netQty * (1 + vat/100) + ship;
 
-  return {vol,grams,hours,size,cMat:cMat*qty,cElec:cElec*qty,cMach:cMach*qty,cSet:cSet*qty,
+  return {vol,grams,hours,size,parts,cMat:cMat*qty,cElec:cElec*qty,cMach:cMach*qty,cSet:cSet*qty,
           ship,gross,qty,vat,mat,infill,layer,walls};
 }
 
 function render(){
+  unlockMail();
   const r = calc();
   const set = (id,v) => $(id).textContent = v;
   const ids = ["rVol","rMass","rTime","rDim","rMat","rElec","rMach","rSetup","rShip","rTotal"];
@@ -761,7 +784,9 @@ function render(){
   set("rVol",  num(r.vol/1000,1)+" cm³");
   set("rMass", num(r.grams,1)+" g"+per);
   set("rTime", (h?h+" h ":"")+m+" min"+per);
-  set("rDim",  r.size.map(v=>num(v,0)).join(" × ")+" mm");
+  set("rDim",  (r.parts.length > 1 ? r.parts.length+" Teile · gezeigt: " : "")
+              + r.size.map(v=>num(v,0)).join(" × ")+" mm");
+  $("lQtyName").textContent = r.parts.length > 1 ? "Stückzahl je Datei" : "Stückzahl";
   set("rMat",  eur(r.cMat));
   set("lElec", "Strom ("+num(CALCBASE.pWatt,0)+" W · "+num(CALCBASE.pKwh,2)+" €/kWh)");
   set("rElec", eur(r.cElec));
@@ -776,15 +801,18 @@ function render(){
   // Bauraum frei konfigurierbar; ein Drehen um 90° in der XY-Ebene darf das Teil passend machen,
   // deshalb Grundfläche sortiert gegen die sortierte Bett-Grundfläche prüfen, Höhe separat.
   const bed = [ CALCBASE.bx||1e9, CALCBASE.by||1e9, CALCBASE.bz||1e9 ];
-  const foot = [r.size[0], r.size[1]].sort((a,b) => a-b);
   const bedFoot = [bed[0], bed[1]].sort((a,b) => a-b);
-  const over = foot[0] > bedFoot[0] || foot[1] > bedFoot[1] || r.size[2] > bed[2];
   const msgs = [];
-  if (over) msgs.push("Das Teil überschreitet mit "+r.size.map(v=>num(v,0)).join(" × ")
-    +" mm den Bauraum von "+bed.map(v=>num(v,0)).join(" × ")+" mm. Skalierung reduzieren, Teil drehen oder zerlegen.");
-  if (mesh && mesh.watertight === false)
-    msgs.push("Das Modell ist nicht wasserdicht ("+mesh.openEdges.toLocaleString("de-DE")
-      +" offene Kanten) — Volumen und Preis können falsch sein. Vor dem Verkauf im Slicer oder CAD reparieren.");
+  const multi = r.parts.length > 1;
+  for (const p of r.parts){
+    const foot = [p.size[0], p.size[1]].sort((a,b) => a-b);
+    if (foot[0] > bedFoot[0] || foot[1] > bedFoot[1] || p.size[2] > bed[2])
+      msgs.push((multi ? "„"+p.name+"“ überschreitet" : "Das Teil überschreitet")+" mit "+p.size.map(v=>num(v,0)).join(" × ")
+        +" mm den Bauraum von "+bed.map(v=>num(v,0)).join(" × ")+" mm. Skalierung reduzieren, Teil drehen oder zerlegen.");
+    if (p.watertight === false)
+      msgs.push((multi ? "„"+p.name+"“ ist" : "Das Modell ist")+" nicht wasserdicht ("+p.openEdges.toLocaleString("de-DE")
+        +" offene Kanten) — Volumen und Preis können falsch sein. Vor dem Verkauf im Slicer oder CAD reparieren.");
+  }
   const w = $("warn");
   w.className = "warnbox" + (msgs.length ? " show" : "");
   w.textContent = msgs.join("\n");
@@ -951,7 +979,8 @@ cv.addEventListener("wheel", e => {
 },{passive:false});
 
 /* ---------- Datei laden ---------- */
-async function loadFile(f){
+// add=false ersetzt die Liste (Varianten-Auswahl), add=true haengt an (Upload/Drop mehrerer Dateien).
+async function loadFile(f, add=false){
   const is3mf = /\.3mf$/i.test(f.name), isStl = /\.stl$/i.test(f.name);
   if (!isStl && !is3mf){
     const w=$("warn"); w.className="warnbox show";
@@ -961,25 +990,56 @@ async function loadFile(f){
   try {
     const buf = await f.arrayBuffer();
     const tris = is3mf ? await parse3MF(buf) : parseSTL(buf);
-    mesh = Object.assign({tris, name:f.name, bytes:f.size}, analyse(tris));
-    buildView(); rotX=-1.05; rotY=0.6; zoom=1;
-    $("drop").style.display="none"; $("viewerBox").style.display="block";
-    $("stateBadge").textContent = mesh.name+" · "+mesh.tricount.toLocaleString("de-DE")+" Dreiecke";
+    const m = Object.assign({tris, name:f.name, bytes:f.size}, analyse(tris));
+    if (!add) models = [];
+    if (models.length >= MAX_MODELS) throw new Error("Höchstens "+MAX_MODELS+" Dateien pro Anfrage — für mehr bitte eine zweite Anfrage senden.");
+    if (models.reduce((a,x) => a + x.tricount*50, 0) + m.tricount*50 > MAX_STL_BYTES)
+      throw new Error("„"+f.name+"“ passt nicht mehr in diese Anfrage — zusammen werden die Dateien zu groß für den Mailversand. Bitte eine zweite Anfrage senden.");
+    models.push(m);
     $("warn").className="warnbox";
-    render();
+    showModel(m);
   } catch(err){
-    const w=$("warn"); w.className="warnbox show"; w.textContent = "Fehler: "+err.message;
+    const w=$("warn"); w.className="warnbox show"; w.textContent = "„"+f.name+"“: "+err.message;
   }
 }
+// Mehrere Dateien nacheinander, damit die Grenzen oben je Datei greifen.
+async function loadFiles(list){ for (const f of list) await loadFile(f, true); $("file").value=""; }
+
+function showModel(m){
+  mesh = m;
+  buildView(); rotX=-1.05; rotY=0.6; zoom=1;
+  $("drop").style.display="none"; $("viewerBox").style.display="block";
+  $("stateBadge").textContent = models.length > 1 ? models.length+" Dateien"
+    : mesh.name+" · "+mesh.tricount.toLocaleString("de-DE")+" Dreiecke";
+  drawModelList(); render();
+}
+
+// Chip-Liste unter der Vorschau: Klick zeigt die Datei, × entfernt sie. Plus-Chip fuer weitere.
+function drawModelList(){
+  const el = $("modelList");
+  el.className = models.length ? "show" : "";
+  el.innerHTML = models.map((m,i) => `<span class="mchip${m===mesh?" sel":""}" data-i="${i}" title="Anzeigen">`
+    + `<span class="nm">${esc(m.name)}</span><button class="x" data-x="${i}" aria-label="${esc(m.name)} entfernen">×</button></span>`).join("")
+    + (models.length < MAX_MODELS ? `<button class="sm" id="btnAdd">+ Weitere Datei</button>` : "");
+}
+$("modelList").onclick = e => {
+  if (e.target.id === "btnAdd") return $("file").click();
+  const x = e.target.closest("[data-x]"), c = e.target.closest("[data-i]");
+  if (x){ const m = models[+x.dataset.x]; models.splice(+x.dataset.x,1);
+          if (!models.length) return clearMesh();
+          showModel(m === mesh ? models[0] : mesh); }
+  else if (c) showModel(models[+c.dataset.i]);
+};
+
 $("drop").onclick = () => $("file").click();
-$("file").onchange = e => e.target.files[0] && loadFile(e.target.files[0]);
+$("file").onchange = e => e.target.files.length && loadFiles([...e.target.files]);
 ["dragenter","dragover"].forEach(t => $("drop").addEventListener(t, e=>{e.preventDefault();$("drop").classList.add("over");}));
 ["dragleave","drop"].forEach(t => $("drop").addEventListener(t, e=>{e.preventDefault();$("drop").classList.remove("over");}));
-$("drop").addEventListener("drop", e => e.dataTransfer.files[0] && loadFile(e.dataTransfer.files[0]));
+$("drop").addEventListener("drop", e => e.dataTransfer.files.length && loadFiles([...e.dataTransfer.files]));
 $("btnRot").onclick   = () => { spin=!spin; $("btnRot").textContent = "Drehen: "+(spin?"an":"aus"); };
 $("btnFit").onclick   = () => { rotX=-1.05; rotY=0.6; zoom=1; };
 function clearMesh(){
-  mesh=null; view=null; $("file").value="";
+  mesh=null; models=[]; view=null; $("file").value=""; drawModelList();
   $("drop").style.display="block"; $("viewerBox").style.display="none";
   $("stateBadge").textContent="Kein Modell"; $("warn").className="warnbox"; render();
 }
@@ -1153,10 +1213,11 @@ const FIELDS = ["infill","layer","walls","qty","scale","notes"];
 function snapshot(){
   const d = { v:2, saved:new Date().toISOString(), color, ship:$("ship").checked, fields:{} };
   FIELDS.forEach(f => d.fields[f] = $(f).value);
-  if (mesh){
-    d.mesh = { name:mesh.name, bytes:mesh.bytes,       // Datei-Export: bewusst in sich vollständig
-               tris:Array.from(mesh.tris).map(v=>Math.round(v*1e4)/1e4) };
-  }
+  // Datei-Export: bewusst in sich vollständig. Eine Datei bleibt d.mesh (lesbar fuers Backend),
+  // mehrere stehen in d.meshes.
+  const ex = m => ({ name:m.name, bytes:m.bytes, tris:Array.from(m.tris).map(v=>Math.round(v*1e4)/1e4) });
+  if (models.length === 1) d.mesh = ex(models[0]);
+  else if (models.length) d.meshes = models.map(ex);
   return d;
 }
 
@@ -1210,12 +1271,11 @@ function applyState(d){
   $("ship").checked = !!d.ship;
   if (d.color && d.color.c) color = d.color;
 
-  if (d.mesh && d.mesh.tris){
-    const tris = new Float32Array(d.mesh.tris);
-    mesh = Object.assign({tris, name:d.mesh.name, bytes:d.mesh.bytes}, analyse(tris));
-    buildView();
-    $("drop").style.display="none"; $("viewerBox").style.display="block";
-    $("stateBadge").textContent = mesh.name+" · "+mesh.tricount.toLocaleString("de-DE")+" Dreiecke";
+  const saved = (d.meshes || (d.mesh ? [d.mesh] : [])).filter(x => x && x.tris);
+  if (saved.length){
+    models = saved.map(x => { const tris = new Float32Array(x.tris);
+                              return Object.assign({tris, name:x.name, bytes:x.bytes}, analyse(tris)); });
+    showModel(models[0]);
   }
   $("lInfill").textContent = $("infill").value+" %";
   $("lLayer").textContent  = num(+$("layer").value,2)+" mm";
@@ -1254,17 +1314,15 @@ $("btnPdf").onclick = () => {
         </table>
         <h4>Modell &amp; Fertigung</h4>
         <table>
-          ${row("Datei", esc(mesh.name))}
-          ${row("Dreiecke", mesh.tricount.toLocaleString("de-DE"))}
-          ${row("Abmessungen", r.size.map(v=>num(v,1)).join(" × ")+" mm")}
+          ${r.parts.map(p => row("Datei", esc(p.name)+" · "+p.size.map(v=>num(v,1)).join(" × ")+" mm")).join("")}
           ${row("Skalierung", esc(g("scale"))+" %")}
           ${row("Material", esc(r.mat.line||"–")+" · "+eur(+r.mat.price||0)+"/kg")}
           ${row("Farbe", esc(color.n)+" ("+color.c.toUpperCase()+")")}
           ${row("Füllung", num(r.infill*100,0)+" %")}
           ${row("Schichthöhe", num(r.layer,2)+" mm")}
           ${row("Wandlinien", r.walls)}
-          ${row("Materialbedarf", num(r.grams,1)+" g / Stück")}
-          ${row("Druckzeit", ((h?h+" h ":"")+m+" min")+" / Stück")}
+          ${row("Materialbedarf", num(r.grams,1)+" g / "+(r.parts.length>1?"Satz":"Stück"))}
+          ${row("Druckzeit", ((h?h+" h ":"")+m+" min")+" / "+(r.parts.length>1?"Satz":"Stück"))}
         </table>
       </div>
       <div>
@@ -1347,57 +1405,79 @@ $("btnMail").onclick = async () => {
   const g = id => { const el = $(id); return el ? el.value.trim() : ""; };
   const h = Math.floor(r.hours), m = Math.round((r.hours-h)*60);
 
-  const stlName = mesh.name.replace(/\.(stl|3mf)$/i,"") + ".stl";
+  // Doppelte Namen (zweimal "teil.stl") bekommen eine Nummer, sonst überschreibt der Anhang sich im Mailprogramm.
+  const used = new Set();
+  const stlNames = models.map(x => { const base = x.name.replace(/\.(stl|3mf)$/i,"");
+    let n = base+".stl", k = 2; while (used.has(n)) n = base+"-"+(k++)+".stl"; used.add(n); return n; });
   const standName = "stand-"+(g("orderId") || new Date().toISOString().slice(0,10))+".json";
   // Ohne Geometrie — die liegt schon als STL bei, eingebettet wäre der Stand bei großen
   // Modellen mehrere MB groß (jeder Vertex dreifach als Zahl im JSON).
   const stand = snapshot();
-  delete stand.mesh; delete stand.meshHash;
-  stand.meshFile = stlName;
+  delete stand.mesh; delete stand.meshes; delete stand.meshHash;
+  if (stlNames.length === 1) stand.meshFile = stlNames[0]; else stand.meshFiles = stlNames;
   stand.customerEmail = customerEmail;
 
   const lines = [
     `Kontakt: ${customerEmail}`,
     `Material: ${r.mat.line||"–"} · ${eur(+r.mat.price||0)}/kg`,
     `Farbe: ${color.n} (${color.c.toUpperCase()})`,
-    `Abmessungen: ${r.size.map(v=>num(v,1)).join(" × ")} mm`,
-    `Materialbedarf: ${num(r.grams,1)} g / Stück`,
-    `Druckzeit: ${(h?h+" h ":"")+m+" min"} / Stück`,
+    ...(r.parts.length > 1
+      ? [`Dateien (${r.parts.length}, Stückzahl je Datei: ${r.qty}):`,
+         ...r.parts.map((p,i) => `  ${stlNames[i]}: ${p.size.map(v=>num(v,1)).join(" × ")} mm · ${num(p.grams,1)} g · `
+                                 + `${Math.floor(p.hours) ? Math.floor(p.hours)+" h " : ""}${Math.round((p.hours%1)*60)} min`),
+         `Materialbedarf: ${num(r.grams,1)} g / Satz`,
+         `Druckzeit: ${(h?h+" h ":"")+m+" min"} / Satz`]
+      : [`Abmessungen: ${r.size.map(v=>num(v,1)).join(" × ")} mm`,
+         `Materialbedarf: ${num(r.grams,1)} g / Stück`,
+         `Druckzeit: ${(h?h+" h ":"")+m+" min"} / Stück`]),
     "",
     `Versand: ${r.ship ? eur(r.ship)+" (Versand gewünscht)" : "nein, Abholung"}`,
     `Preis: ${eur(r.gross)}`,
-    r.qty>1 ? `(${eur((r.gross-r.ship)/r.qty)} pro Stück${r.ship ? " + Versand" : ""})` : "",
+    r.qty>1 ? `(${eur((r.gross-r.ship)/r.qty)} pro ${r.parts.length>1?"Satz":"Stück"}${r.ship ? " + Versand" : ""})` : "",
     "",
     g("notes") ? `Notizen: ${g("notes")}` : ""
   ].filter(l => l !== "").join("\n");
 
   const subject = "3D-Druck Auftrag" + (g("orderId") ? " " + g("orderId") : "");
   const btn = $("btnMail");
-  const original = btn.innerHTML;
   btn.disabled = true; btn.textContent = "Sende …";
   try {
-    const [stlContent, standContent] = await Promise.all([
-      blobToBase64(meshToSTLBlob(mesh.tris, mesh.name)),
+    const contents = await Promise.all([
+      ...models.map(x => blobToBase64(meshToSTLBlob(x.tris, x.name))),
       blobToBase64(new Blob([JSON.stringify(stand)],{type:"application/json"}))
     ]);
+    const attachments = [...stlNames, standName].map((filename,i) => ({filename, content:contents[i]}));
     const res = await fetch(MAIL_API_URL, {
       method: "POST",
       headers: { "Content-Type":"application/json", "X-Backup-Secret": BACKUP_SECRET },
-      body: JSON.stringify({ subject, text: lines, replyTo: customerEmail,
-        attachments: [ {filename:stlName, content:stlContent}, {filename:standName, content:standContent} ] })
+      body: JSON.stringify({ subject, text: lines, replyTo: customerEmail, attachments })
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data.ok) throw new Error(data.error || ("HTTP "+res.status));
-    btn.innerHTML = original;
-    flash(btn, "Gesendet ✓");
+    // Gegen Doppelbestellungen: Knopf bleibt gesperrt, bis sich an der Anfrage etwas ändert
+    // (unlockMail). Der Server verwirft zusätzlich identische Anfragen (siehe api-server.js).
+    btn.textContent = "Gesendet ✓"; mailSent = true;
+    const ok = $("mailOk"); ok.className = "okbox show";
+    ok.textContent = data.duplicate
+      ? "Diese Anfrage ist bereits bei mir angekommen — sie wurde nicht noch einmal geschickt."
+      : "Danke, deine Anfrage ist angekommen. Ich melde mich per Mail bei "+customerEmail+".";
   } catch (e){
-    btn.innerHTML = original;
+    btn.innerHTML = MAIL_LABEL; btn.disabled = false;
     const w = $("warn"); w.className = "warnbox show";
     w.textContent = "Mail konnte nicht verschickt werden: "+e.message;
-  } finally {
-    btn.disabled = false;
   }
 };
+
+const MAIL_LABEL = $("btnMail").innerHTML;
+var mailSent = false;   // var: render() ruft unlockMail() evtl. vor dieser Zeile
+function unlockMail(){
+  if (!mailSent) return;
+  mailSent = false;
+  $("btnMail").innerHTML = MAIL_LABEL; $("btnMail").disabled = false; $("mailOk").className = "okbox";
+}
+// Jede Änderung an der Anfrage (Felder, Farbe, Dateien) gibt den Knopf wieder frei.
+document.addEventListener("input", unlockMail);
+document.addEventListener("change", unlockMail);
 
 /* ---------- Start ---------- */
 drawSwatches(); render();

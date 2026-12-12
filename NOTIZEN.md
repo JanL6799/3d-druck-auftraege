@@ -768,6 +768,28 @@ Pushover-Default-Benachrichtigung. `/credit` ist **nicht** über nginx öffentli
   Kacheln mit Thumbnail + Begründung; die erste wird automatisch geladen, ein Klick lädt eine
   andere in Vorschau + Kalkulation. Laufzeit real ~25–30 s (ein Modellaufruf + drei Renders).
 
+### Mehrere Dateien pro Anfrage + Schutz vor doppelten Aufträgen (12.12.2026)
+
+Kunden-Feedback: mehrere Dateien in einen Auftrag; außerdem kamen Aufträge doppelt an.
+
+- **Mehrere Dateien (nur `index.html`):** Upload/Drop nimmt mehrere STL/3MF an und hängt an
+  (`loadFiles` → `loadFile(f, true)`), `loadFile(f)` ohne zweites Argument ersetzt weiter
+  (Varianten, Tests). Chip-Liste unter der Vorschau: Klick zeigt die Datei, × entfernt sie,
+  „+ Weitere Datei". Kalkulation summiert alle Teile; **Stückzahl gilt je Datei** (Preis pro
+  „Satz"), **Rüsten wird je Teil berechnet**. Bauraum-/Wasserdicht-Warnungen je Datei.
+  Grenzen: 10 Dateien, zusammen 24 MB STL (base64 ~32 MB < 35 MB nginx/Server, < 40 MB Resend).
+  Mail: je Datei ein STL-Anhang (doppelte Namen → `teil-2.stl`), im Text eine Zeile je Datei;
+  Stand hat `meshFiles` statt `meshFile`. Gespeicherter Stand: eine Datei weiter `mesh`
+  (Backend-kompatibel), mehrere als `meshes` — **das Backend liest `meshes` nicht**, ist aber
+  egal, weil der Mail-Stand ohnehin keine Geometrie enthält.
+- **Doppelte Aufträge:** Ursache war nicht der Doppelklick während des Sendens (Knopf war da
+  schon gesperrt), sondern erneutes Klicken nach dem nur 1,4 s sichtbaren „Gesendet ✓".
+  Jetzt: Knopf bleibt nach Erfolg gesperrt + dauerhafte Bestätigung (`#mailOk`), bis sich an
+  der Anfrage etwas ändert (`input`/`change`/`render()` → `unlockMail()`). Zusätzlich der
+  Server (`orderFingerprint`/`isDuplicateOrder`): SHA-256 über Betreff, Text, Kunden-Mail und
+  Modell-Anhänge (ohne Stand-JSON, der hat einen Zeitstempel); gleiche Anfrage innerhalb 24 h
+  → `{ok:true, duplicate:true}` ohne Mail. Nur im Speicher — ein Dienst-Neustart vergisst die Liste.
+
 ## Offene Punkte
 
 1. **Kein Live-Abgleich mit den Plattformen.** Der CSV-Import ersetzt das Abtippen, aber ein
