@@ -871,14 +871,14 @@ function calc(){
   const cElec = (+$("pWatt").value||0)/1000 * hours * (+$("pKwh").value||0);
   const cMach = hours * (+$("pMachine").value||0);
   const cSet  = +$("pSetup").value||0;
-  const net1  = (cMat + cElec + cMach) * (1 + (+$("pMargin").value||0)/100) + cSet;
+  const net1  = (cMat + cElec + cMach) * (1 + (+$("pMargin").value||0)/100);
 
-  const netQty  = net1 * qty;
+  const netQty  = net1 * qty + cSet;   // Rüsten einmal pro Auftrag, nicht je Stück
   const vat     = +$("pVat").value||0;
   const ship    = $("ship").checked ? SHIPPING : 0;
   const gross   = netQty * (1 + vat/100) + ship;
 
-  return {vol,grams,hours,size,cMat:cMat*qty,cElec:cElec*qty,cMach:cMach*qty,cSet:cSet*qty,
+  return {vol,grams,hours,size,cMat:cMat*qty,cElec:cElec*qty,cMach:cMach*qty,cSet,
           ship,gross,qty,vat,mat,infill,layer,walls,slicer:slicerH!==null};
 }
 
@@ -1437,6 +1437,7 @@ $("btnMail").onclick = async () => {
     `Kontakt: ${customerEmail}`,
     `Material: ${r.mat.line||"–"} · ${eur(+r.mat.price||0)}/kg`,
     `Farbe: ${color.n} (${color.c.toUpperCase()})`,
+    `Stückzahl: ${r.qty}`,
     `Abmessungen: ${r.size.map(v=>num(v,1)).join(" × ")} mm`,
     `Materialbedarf: ${num(r.grams,1)} g / Stück`,
     `Druckzeit: ${(h?h+" h ":"")+m+" min"}${r.slicer?" · laut Slicer":""} / Stück`,
@@ -1600,7 +1601,8 @@ function drawOrders(){
   }
   box.innerHTML = `<div class="olist">` + sorted.map(o => {
     const d = o.saved ? new Date(o.saved).toLocaleDateString("de-DE") : "";
-    const sub = [o.platform, (o.buyer||"").trim(), d].filter(Boolean).join(" · ");
+    const qty = o.snapshot && o.snapshot.fields && o.snapshot.fields.qty;
+    const sub = [o.platform, (o.buyer||"").trim(), qty ? qty+" Stück" : "", d].filter(Boolean).join(" · ");
     const st = o.status || "offen";
     const dl = dueLabel(dueDays(o));
     return `<div class="oitem${o.id===currentOrderId?" active":""}" data-id="${esc(o.id)}">

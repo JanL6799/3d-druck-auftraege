@@ -266,6 +266,15 @@ await test('Suche filtert die Liste', async () => {
   assert.equal(await pageB.$$eval('.oitem', els => els.length), 3);
 });
 
+await test('Auftragsliste zeigt die Stückzahl', async () => {
+  await loadStl(boxSTL(10,10,10), 'stueck.stl', pageB);
+  await pageB.fill('#qty', '7');
+  await pageB.click('#btnOrderSave');
+  const subs = await pageB.$$eval('.oi-s', els => els.map(e => e.textContent));
+  assert.ok(subs.some(t => t.includes('7 Stück')), 'Stückzahl fehlt in der Liste: ' + subs.join(' | '));
+  await pageB.fill('#qty', '1');
+});
+
 await test('Sichern dedupliziert Geometrie über den Mesh-Speicher', async () => {
   // Der Auftragsklick oben hat das Modell korrekt geleert — für diesen Test frisch laden
   await loadStl(boxSTL(25,10,5), 'brick.stl', pageB);
@@ -443,7 +452,28 @@ await test('Mail-Button verschickt Auftrag mit echtem STL- und Stand-Anhang, Kun
   assert.match(call.body.attachments[1].filename, /^stand-.*\.json$/);
 });
 
-// Kunden-Feedback: mehrere Dateien in einen Auftrag. Stückzahl gilt je Datei, Rüsten je Teil.
+await test('Farbe egal: Material bleibt, Mail und Anzeige sagen "egal"', async () => {
+  await loadStl(boxSTL(20,20,20), 'cube.stl');
+  const preisVorher = await page.evaluate(() => calc().gross);
+  const linie = await page.evaluate(() => color.line);
+  await page.click(`#paletteGroups .sw.any[data-line="${linie}"]`);
+  assert.equal(await text('#cName'), 'Farbe egal');
+  assert.equal(await page.evaluate(() => calc().gross), preisVorher, 'gleiche Linie, gleicher Preis');
+  assert.equal(await page.$$eval('#paletteGroups .sw.on', els => els.length), 1);
+  await page.fill('#customerEmail', 'kunde@beispiel.de');
+  const body = await page.evaluate(async () => {
+    const orig = window.fetch; let c = null;
+    window.fetch = async (u, o) => { c = JSON.parse(o.body); return { ok:true, json: async () => ({ok:true}) }; };
+    document.getElementById('btnMail').click();
+    await new Promise(r => setTimeout(r, 300)); window.fetch = orig; return c;
+  });
+  assert.match(body.text, /Farbe: egal \(nach Verfügbarkeit\)/);
+  assert.match(body.text, /Stückzahl: 1\n/);
+  // zurück auf eine echte Farbe für die folgenden Tests
+  await page.click('#paletteGroups .sw:not(.any)');
+});
+
+// Kunden-Feedback: mehrere Dateien in einen Auftrag. Stückzahl gilt je Datei, Rüsten einmal pro Auftrag.
 await test('Mehrere Dateien: Volumen summiert, Chip-Liste, Entfernen, Stand-Rundlauf', async () => {
   await page.evaluate(async ({a, b}) => {
     clearMesh();
@@ -454,7 +484,10 @@ await test('Mehrere Dateien: Volumen summiert, Chip-Liste, Entfernen, Stand-Rund
   assert.match(await text('#stateBadge'), /2 Dateien/);
   assert.match(await text('#lQtyName'), /je Datei/);
   const einzelnRuesten = await page.evaluate(() => CALCBASE.pSetup);
-  assert.equal(await page.evaluate(() => calc().cSet), einzelnRuesten * 2, 'Rüsten je Teil');
+  assert.equal(await page.evaluate(() => calc().cSet), einzelnRuesten, 'Rüsten einmal pro Auftrag');
+  await page.fill('#qty', '4');
+  assert.equal(await page.evaluate(() => calc().cSet), einzelnRuesten, 'auch nicht je Stück');
+  await page.fill('#qty', '1');
   // Stand-Rundlauf mit beiden Dateien
   const stand = await page.evaluate(() => JSON.stringify(snapshot()));
   await page.evaluate(() => clearMesh());
@@ -762,7 +795,7 @@ await test('Öffentliche Palette: nur PLA/PETG in Weiß, Grau, Schwarz — Backe
     ['PLA Basic',  ['Jade White','Gray','Black']],
     ['PETG Basic', ['White','Gray','Black']],
   ]);
-  assert.equal(await page.$$eval('.sw', els => els.length), 6, 'sechs Farbfelder in der UI');
+  assert.equal(await page.$$eval('.sw:not(.any)', els => els.length), 6, 'sechs Farbfelder in der UI (ohne "Farbe egal")');
 
   const intern = await pageB.evaluate(() => PALETTE_LINES.length);
   assert.ok(intern >= 7, 'backend.html behaelt die volle Palette, hier: ' + intern);
