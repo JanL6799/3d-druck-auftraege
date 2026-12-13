@@ -776,7 +776,8 @@ Kunden-Feedback: mehrere Dateien in einen Auftrag; außerdem kamen Aufträge dop
   (`loadFiles` → `loadFile(f, true)`), `loadFile(f)` ohne zweites Argument ersetzt weiter
   (Varianten, Tests). Chip-Liste unter der Vorschau: Klick zeigt die Datei, × entfernt sie,
   „+ Weitere Datei". Kalkulation summiert alle Teile; **Stückzahl gilt je Datei** (Preis pro
-  „Satz"), **Rüsten wird je Teil berechnet**. Bauraum-/Wasserdicht-Warnungen je Datei.
+  „Satz"). **Rüsten einmal pro Auftrag** (seit 13.12. auch nicht mehr je Stück — vorher war
+  es in `net1` und wurde mit der Stückzahl multipliziert; index und backend gleich). Bauraum-/Wasserdicht-Warnungen je Datei.
   Grenzen: 10 Dateien, zusammen 24 MB STL (base64 ~32 MB < 35 MB nginx/Server, < 40 MB Resend).
   Mail: je Datei ein STL-Anhang (doppelte Namen → `teil-2.stl`), im Text eine Zeile je Datei;
   Stand hat `meshFiles` statt `meshFile`. Gespeicherter Stand: eine Datei weiter `mesh`
@@ -789,6 +790,10 @@ Kunden-Feedback: mehrere Dateien in einen Auftrag; außerdem kamen Aufträge dop
   Server (`orderFingerprint`/`isDuplicateOrder`): SHA-256 über Betreff, Text, Kunden-Mail und
   Modell-Anhänge (ohne Stand-JSON, der hat einen Zeitstempel); gleiche Anfrage innerhalb 24 h
   → `{ok:true, duplicate:true}` ohne Mail. Nur im Speicher — ein Dienst-Neustart vergisst die Liste.
+
+- **„Farbe egal" (13.12.2026, nur `index.html`):** gestrichelter „?"-Kreis am Ende jeder
+  Materiallinie. Setzt `color = {...erste Farbe der Linie, n:"Farbe egal", c:"#9AA0A6", any:true}`
+  — Material und Preis bleiben fest, Vorschau grau. Mail/PDF: „Farbe: egal (nach Verfügbarkeit)".
 
 ## Offene Punkte
 

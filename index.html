@@ -169,6 +169,8 @@
   .sw{aspect-ratio:1;border-radius:50%;border:1px solid rgba(0,0,0,.12);cursor:pointer;transition:.13s;
       position:relative}
   .sw:hover{transform:scale(1.14)}
+  .sw.any{background:none!important;border:1.5px dashed var(--muted);display:flex;align-items:center;
+    justify-content:center;font-size:15px;font-weight:600;color:var(--muted)}
   .sw.on{box-shadow:0 0 0 2px var(--panel),0 0 0 4px var(--accent)}
   .sw.on::after{content:"";position:absolute;inset:0;border-radius:50%}
   .colorname{margin-top:12px;font-size:14px}
@@ -760,15 +762,15 @@ function calc(){
   const cMat  = grams/1000 * (+mat.price||0);
   const cElec = CALCBASE.pWatt/1000 * hours * CALCBASE.pKwh;
   const cMach = hours * CALCBASE.pMachine;
-  const cSet  = CALCBASE.pSetup * parts.length;   // Rüsten je Teil
-  const net1  = (cMat + cElec + cMach) * (1 + CALCBASE.pMargin/100) + cSet;
+  const cSet  = CALCBASE.pSetup;   // Rüsten einmal pro Auftrag, auch bei mehreren Dateien
+  const net1  = (cMat + cElec + cMach) * (1 + CALCBASE.pMargin/100);
 
-  const netQty  = net1 * qty;
+  const netQty  = net1 * qty + cSet;   // Rüsten einmal pro Auftrag, nicht je Stück
   const vat     = CALCBASE.pVat;
   const ship    = $("ship").checked ? SHIPPING : 0;
   const gross   = netQty * (1 + vat/100) + ship;
 
-  return {vol,grams,hours,size,parts,cMat:cMat*qty,cElec:cElec*qty,cMach:cMach*qty,cSet:cSet*qty,
+  return {vol,grams,hours,size,parts,cMat:cMat*qty,cElec:cElec*qty,cMach:cMach*qty,cSet,
           ship,gross,qty,vat,mat,infill,layer,walls};
 }
 
@@ -1054,15 +1056,23 @@ function drawSwatches(){
         ${g.colors.map(([n,c]) => `<div class="sw${c===color.c&&n===color.n&&g.line===color.line?" on":""}"
                     data-n="${esc(n)}" data-c="${c}" data-line="${esc(g.line)}"
                     style="background:${c}" title="${esc(n)}"></div>`).join("")}
+        <div class="sw any${color.any&&g.line===color.line?" on":""}" data-any="1" data-line="${esc(g.line)}"
+             role="button" tabindex="0" title="Farbe egal — ${esc(g.line)} in einer Farbe, die gerade da ist"
+             aria-label="Farbe egal, ${esc(g.line)}">?</div>
       </div>
     </div>`).join("");
   $("paletteGroups").querySelectorAll(".sw").forEach(el => el.onclick = () => {
-    const found = PALETTE.find(o => o.n===el.dataset.n && o.c===el.dataset.c && o.line===el.dataset.line);
+    // "Farbe egal": Material (und damit der Preis) steht fest, die Farbe sucht Jan aus.
+    const found = el.dataset.any
+      ? {...PALETTE.find(o => o.line===el.dataset.line), n:"Farbe egal", c:"#9AA0A6", any:true}
+      : PALETTE.find(o => o.n===el.dataset.n && o.c===el.dataset.c && o.line===el.dataset.line);
     if (found) color = {...found};
     drawSwatches(); render();
   });
+  $("paletteGroups").querySelectorAll(".sw.any").forEach(el =>
+    el.onkeydown = e => (e.key==="Enter"||e.key===" ") && (e.preventDefault(), el.click()));
   $("cName").textContent = color.n;
-  $("cHex").textContent  = color.c.toUpperCase()+" · "+color.line;
+  $("cHex").textContent  = (color.any ? "" : color.c.toUpperCase()+" · ")+color.line;
 }
 
 /* ---------- Eingaben ---------- */
@@ -1317,7 +1327,7 @@ $("btnPdf").onclick = () => {
           ${r.parts.map(p => row("Datei", esc(p.name)+" · "+p.size.map(v=>num(v,1)).join(" × ")+" mm")).join("")}
           ${row("Skalierung", esc(g("scale"))+" %")}
           ${row("Material", esc(r.mat.line||"–")+" · "+eur(+r.mat.price||0)+"/kg")}
-          ${row("Farbe", esc(color.n)+" ("+color.c.toUpperCase()+")")}
+          ${row("Farbe", color.any ? "egal (nach Verfügbarkeit)" : esc(color.n)+" ("+color.c.toUpperCase()+")")}
           ${row("Füllung", num(r.infill*100,0)+" %")}
           ${row("Schichthöhe", num(r.layer,2)+" mm")}
           ${row("Wandlinien", r.walls)}
@@ -1420,7 +1430,8 @@ $("btnMail").onclick = async () => {
   const lines = [
     `Kontakt: ${customerEmail}`,
     `Material: ${r.mat.line||"–"} · ${eur(+r.mat.price||0)}/kg`,
-    `Farbe: ${color.n} (${color.c.toUpperCase()})`,
+    color.any ? `Farbe: egal (nach Verfügbarkeit)` : `Farbe: ${color.n} (${color.c.toUpperCase()})`,
+    `Stückzahl: ${r.qty}${r.parts.length > 1 ? " je Datei" : ""}`,
     ...(r.parts.length > 1
       ? [`Dateien (${r.parts.length}, Stückzahl je Datei: ${r.qty}):`,
          ...r.parts.map((p,i) => `  ${stlNames[i]}: ${p.size.map(v=>num(v,1)).join(" × ")} mm · ${num(p.grams,1)} g · `
